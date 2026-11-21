@@ -10,3 +10,4 @@ tmp_plan_render/
 work/
 data/chat_history.db
 data/documents/
+data/rag_metrics.log*

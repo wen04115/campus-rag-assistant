@@ -178,3 +178,22 @@ class KnowledgeBaseTests(unittest.TestCase):
             current_user=self.user_a,
         )
         self.assertEqual(result.id, library_id)
+
+    def test_cannot_rename_missing_library(self):    
+        with self.assertRaises(HTTPException) as caught:
+            api.rename_knowledge_base(
+                knowledge_base_id=9999,
+                payload=api.KnowledgeBaseCreate(name="新名称"),
+                db=self.db,
+                current_user=self.user_a,
+            )
+        self.assertEqual(caught.exception.status_code, 404)
+
+    def test_cannot_read_missing_library(self):
+     with self.assertRaises(HTTPException) as caught:
+      api.read_knowledge_base(
+          knowledge_base_id=9999,
+          db=self.db,
+          current_user=self.user_a,
+      )
+     self.assertEqual(caught.exception.status_code,404)

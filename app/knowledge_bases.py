@@ -37,6 +37,11 @@ class KnowledgeBasePage(BaseModel):
     page: int
     size: int
 
+class KnowledgeBaseStats(BaseModel):
+    id:int
+    name:str
+    document_count:int
+    total_bytes:int
 
 @router.post("", status_code=201, response_model=KnowledgeBasePublic)
 def create_knowledge_base(
@@ -211,3 +216,36 @@ def delete_knowledge_base(
         ) from exc
 
     return {"message": "知识库已删除"}
+
+@router.get("/{knowledge_base_id}/stats",response_model=KnowledgeBaseStats,)
+def read_knowledge_base_stats(
+     knowledge_base_id:int,
+     db:Session=Depends(get_db),
+     current_user:User=Depends(get_current_user),
+):
+    knowledge_base=get_owned_knowledge_base(
+        knowledge_base_id,
+        db,
+        current_user,
+    )
+
+    document_count=db.scalar(
+        select(func.count(KnowledgeDocument.id))
+        .where(
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id
+        )
+    )
+
+    total_bytes=db.scalar(
+        select(func.coalesce(func.sum(KnowledgeDocument.size),0))
+        .where(
+            KnowledgeDocument.knowledge_base_id == knowledge_base_id
+        )
+    )
+
+    return {
+        "id":knowledge_base.id,
+        "name":knowledge_base.name,
+        "document_count":document_count,
+        "total_bytes":total_bytes,
+    }

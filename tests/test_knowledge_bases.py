@@ -197,3 +197,74 @@ class KnowledgeBaseTests(unittest.TestCase):
           current_user=self.user_a,
       )
      self.assertEqual(caught.exception.status_code,404)
+
+    def test_stats_empty_library(self):
+        # 准备：创建属于用户 A 的知识库，不添加文档
+        library = self.create_library(self.user_a, "空知识库")
+
+        # 执行：查询这个知识库的统计信息
+        result = api.read_knowledge_base_stats(
+            knowledge_base_id=library.id,
+            db=self.db,
+            current_user=self.user_a,
+        )
+
+        # 检查：身份信息正确，统计值为 0
+        self.assertEqual(result["id"], library.id)
+        self.assertEqual(result["name"], "空知识库")
+        self.assertEqual(result["document_count"], 0)
+        self.assertEqual(result["total_bytes"], 0)
+
+    def test_stats_multiple_documents(self):
+        library =self.create_library(self.user_a,"多文档知识库")
+        document=KnowledgeDocument(
+            original_name="doc1.txt",
+            storage_name="doc1_storage.txt",
+            size=100,
+            knowledge_base_id=library.id,
+        )
+        self.db.add(document)
+        document2=KnowledgeDocument(
+            original_name="doc2.txt",
+            storage_name="doc2_storage.txt",
+            size=200,
+            knowledge_base_id=library.id,
+        )
+        self.db.add(document2)
+        self.db.commit()
+        other_library  =self.create_library(self.user_a,"文档知识库")
+       
+
+        document2=KnowledgeDocument(
+                    original_name="doc3.txt",
+                    storage_name="doc3_storage.txt",
+                    size=999,
+                    knowledge_base_id=other_library .id,
+                )
+        self.db.add(document2)
+        self.db.commit()
+        result = api.read_knowledge_base_stats(
+            knowledge_base_id=library.id,
+            db=self.db,
+            current_user=self.user_a,
+       )
+
+        with self.assertRaises(HTTPException) as caught:
+            api.read_knowledge_base_stats(
+                knowledge_base_id=other_library.id,
+                db=self.db,
+                current_user=self.user_b,
+            )
+        self.assertEqual(caught.exception.status_code, 404)
+    
+        with self.assertRaises(HTTPException) as caught:
+              api.read_knowledge_base_stats(
+                  knowledge_base_id=9999,
+                  db=self.db,
+                  current_user=self.user_a,
+              )
+        self.assertEqual(caught.exception.status_code,404)    
+        self.assertEqual(result["id"], library.id)
+        self.assertEqual(result["name"], "多文档知识库")
+        self.assertEqual(result["document_count"], 2)
+        self.assertEqual(result["total_bytes"], 300)  

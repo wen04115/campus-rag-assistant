@@ -2,10 +2,13 @@ import json
 import logging
 import os
 import re
+from time import perf_counter
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -17,11 +20,13 @@ from app.knowledge_bases import get_owned_knowledge_base
 from app.knowledge_index import document_snapshot
 from app.models import KnowledgeBase, User
 from app.rag import PROMPT, VECTOR_DIR, _embeddings
+from app.rag_metrics import log_token_usage, write_metric
+from app.retrieval_cache import read_chunks, retrieval_key, write_chunks
 
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(
+router = APIRouter(   #后端路由对象router
     prefix="/api/knowledge-bases",
     tags=["知识库问答"],
 )
@@ -41,6 +46,8 @@ def prepare_chat(
     question: str,
     db: Session,
     current_user: User,
+    *,
+    request_id: str,
 ) -> dict:
     knowledge_base = get_owned_knowledge_base(
         knowledge_base_id,
@@ -76,36 +83,57 @@ def prepare_chat(
             detail="知识库没有可用文档，请重新建立索引",
         )
 
+    def chunks_are_current(chunks: list[Document]) -> bool:
+        return all(
+            chunk.metadata.get("knowledge_base_id") == knowledge_base_id
+            and isinstance(chunk.metadata.get("document_id"), int)
+            and chunk.metadata["document_id"] in allowed_document_ids
+            for chunk in chunks
+        )
+
+    retrieval_started = perf_counter()
+    key = retrieval_key(user_id, knowledge_base_id, collection_name, question)
+    matched, cache_status = read_chunks(key)
+    if matched is not None and not chunks_are_current(matched):
+        matched, cache_status = None, "miss"
+
+    retrieval_succeeded = False
     try:
-        store = Chroma(
-            collection_name=collection_name,
-            embedding_function=_embeddings(),
-            persist_directory=str(VECTOR_DIR),
-            create_collection_if_not_exists=False,
-        )
-        matched = store.similarity_search(
-            question,
-            k=4,
-            filter={"knowledge_base_id": knowledge_base_id},
-        )
+        if matched is None:
+            store = Chroma(
+                collection_name=collection_name,
+                embedding_function=_embeddings(),
+                persist_directory=str(VECTOR_DIR),
+                create_collection_if_not_exists=False,
+            )
+            matched = store.similarity_search(
+                question,
+                k=4,
+                filter={"knowledge_base_id": knowledge_base_id},
+            )
+        retrieval_succeeded = True
     except Exception as exc:
         logger.exception("知识库检索失败")
         raise HTTPException(
             status_code=500,
             detail="知识库检索失败，请检查索引和后端日志",
         ) from exc
+    finally:
+        write_metric(
+            "retrieval", request_id,
+            elapsed_ms=round((perf_counter() - retrieval_started) * 1000, 3),
+            status="ok" if retrieval_succeeded else "error",
+            matched_chunks=len(matched) if matched is not None else None,
+            cache_status=cache_status,
+        )
 
-    for document in matched:
-        metadata = document.metadata
-
-        if (
-            metadata.get("knowledge_base_id") != knowledge_base_id
-            or metadata.get("document_id") not in allowed_document_ids
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="索引内容与文档清单不一致，请重新建立索引",
-            )
+    if not chunks_are_current(matched):
+        raise HTTPException(
+            status_code=409,
+            detail="索引内容与文档清单不一致，请重新建立索引",
+        )
+    if cache_status == "miss":
+        write_chunks(key, matched)
 
     citations = [
         {
@@ -113,7 +141,7 @@ def prepare_chat(
             "source": document.metadata.get("source", "未知"),
             "page": document.metadata.get("page"),
             "chunk_index": document.metadata.get("chunk_index"),
-            "excerpt": document.page_content[:200],
+            "excerpt": document.page_content[:500],
         }
         for document in matched
     ]
@@ -162,7 +190,8 @@ def create_chat_model():
         temperature=0,
         base_url=os.getenv("OPENAI_BASE_URL") or None,
         timeout=60,
-        max_retries=1,
+        max_retries=1,  #最多重试1次
+        stream_usage=True,
     )
 
 
@@ -182,22 +211,29 @@ def chat_with_knowledge_base(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    request_id = uuid4().hex
     prepared = prepare_chat(
         knowledge_base_id,
         payload.question,
         db,
         current_user,
+        request_id=request_id,
     )
 
     if not prepared["context"]:
         answer = "知识库中没有找到相关信息。"
+        log_token_usage(request_id, "standard", None, called=False)
     else:
+        usage = None
+        model_called = False
         try:
             model = create_chat_model()
+            model_called = True
             response = (PROMPT | model).invoke({
                 "context": prepared["context"],
                 "question": payload.question,
             })
+            usage = getattr(response, "usage_metadata", None)
 
             if not isinstance(response.content, str):
                 raise RuntimeError("模型返回了非文本内容")
@@ -209,6 +245,8 @@ def chat_with_knowledge_base(
                 status_code=502,
                 detail="回答生成失败，请稍后重试",
             ) from exc
+        finally:
+            log_token_usage(request_id, "standard", usage, called=model_called)
 
     if not answer.strip():
         raise HTTPException(
@@ -240,16 +278,19 @@ def stream_with_knowledge_base(
     current_user: User = Depends(get_current_user),
 ):
     # 在响应开始前完成权限、索引和检索检查。
+    request_id = uuid4().hex
     prepared = prepare_chat(
         knowledge_base_id,
         payload.question,
         db,
         current_user,
+        request_id=request_id,
     )
 
     try:
         model = create_chat_model() if prepared["context"] else None
     except Exception as exc:
+        log_token_usage(request_id, "stream", None, called=False)
         logger.exception("聊天模型初始化失败")
         raise HTTPException(
             status_code=502,
@@ -258,6 +299,8 @@ def stream_with_knowledge_base(
 
     def generate():
         model_stream = None
+        usage = None
+        model_called = False
 
         try:
             # 流式阶段使用独立短会话，不复用请求中的数据库会话。
@@ -274,12 +317,16 @@ def stream_with_knowledge_base(
             parts = []
 
             if prepared["context"]:
+                model_called = True
                 model_stream = (PROMPT | model).stream({
                     "context": prepared["context"],
                     "question": payload.question,
                 })
 
                 for chunk in model_stream:
+                    chunk_usage = getattr(chunk, "usage_metadata", None)
+                    if chunk_usage is not None:
+                        usage = chunk_usage
                     content = chunk.content
 
                     if not isinstance(content, str):
@@ -331,6 +378,7 @@ def stream_with_knowledge_base(
                 "message": "回答未完成，请稍后重试",
             })
         finally:
+            log_token_usage(request_id, "stream", usage, called=model_called)
             if model_stream is not None:
                 close = getattr(model_stream, "close", None)
                 if callable(close):

@@ -3,10 +3,13 @@ name: campus-rag
 services:
   backend:
     build: .
+    depends_on:
+      - redis
     env_file: .env
     environment:
       MYSQL_HOST: ${DOCKER_MYSQL_HOST:-host.docker.internal}
       HF_HOME: /app/cache/huggingface
+      RAG_REDIS_URL: redis://redis:6379/0
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
@@ -21,3 +24,7 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 3
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "allkeys-lru"]

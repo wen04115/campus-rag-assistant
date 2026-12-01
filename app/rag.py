@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+from functools import cache
 from pathlib import Path
+from threading import Lock
 
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
@@ -21,8 +23,17 @@ PROMPT = ChatPromptTemplate.from_messages([
 ])
 
 
+_embedding_lock = Lock()
+
+
 def _embeddings() -> HuggingFaceEmbeddings:
-    """Use a local Chinese embedding model; DeepSeek's API is only used for chat."""
+    # Serialize the first load so concurrent requests share the same model.
+    with _embedding_lock:
+        return _load_embeddings()
+
+
+@cache
+def _load_embeddings() -> HuggingFaceEmbeddings:
     return HuggingFaceEmbeddings(
         model_name=os.getenv("LOCAL_EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5"),
         model_kwargs={"device": "cpu"},

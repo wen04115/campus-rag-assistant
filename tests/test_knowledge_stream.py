@@ -141,6 +141,24 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         )
         self.save_record.assert_not_called()
 
+    async def test_usage_only_chunk_is_logged_without_an_extra_stream_event(self):
+        self.chain.stream.return_value = iter([
+            SimpleNamespace(content="回答"),
+            SimpleNamespace(content="", usage_metadata={
+                "input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
+            }),
+        ])
+
+        with patch("app.rag_metrics.write_metric") as usage:
+            events = await read_events(self.make_response())
+
+        self.assertEqual([event["type"] for event in events], ["metadata", "token", "done"])
+        request_id = self.prepare.call_args.kwargs["request_id"]
+        usage.assert_called_once_with(
+            "token_usage", request_id, mode="stream", status="reported",
+            input_tokens=40, output_tokens=10, total_tokens=50,
+        )
+
     async def test_index_change_prevents_done_event(self):
         self.check_index.side_effect = [
             None,

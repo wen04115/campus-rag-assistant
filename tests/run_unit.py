@@ -1,7 +1,10 @@
 """One explicit offline suite; old live-service upload tests are intentionally excluded."""
+import os
 import sys
 import unittest
 from pathlib import Path
+
+os.environ.setdefault("RAG_CHECKPOINT_BACKEND", "memory")
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

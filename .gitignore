@@ -11,3 +11,4 @@ work/
 data/chat_history.db
 data/documents/
 data/rag_metrics.log*
+data/checkpoints.sqlite*

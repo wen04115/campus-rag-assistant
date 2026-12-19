@@ -5,10 +5,11 @@
 本目录区分“检索排名”和“最终问答”两种评测，不能把检索命中当作回答正确率。
 演示文档均为虚构制度，不代表真实公司规定。
 
-- `run_retrieval_eval.py`：直接读取现有知识库索引，只做本地问题向量化与检索，不调用聊天模型、不写问答历史、不重建索引。
+- `run_retrieval_eval.py`：直接读取现有知识库索引，只做本地检索，不调用聊天模型、不写问答历史、不重建索引。默认混合模式，可用 `--mode vector` 复现纯向量基线。
 - `retrieval_cases_v1.json`：12 道基础检索题。
 - `retrieval_cases_followup_v1.json`：12 道补充检索题，增加口语改写、未测细节和相似制度混淆问题。
-- `fixtures/multi_doc_v1/`：上述两批题使用的 6 份 Markdown 文档。
+- `retrieval_cases_holdout_v1.json`：12 道独立复验题，使用新的问法；阈值冻结后才运行，没有参与调参。
+- `fixtures/multi_doc_v1/`：上述三批题使用的 6 份 Markdown 文档。
 - `run_current_eval.py`：通过当前登录和知识库问答接口运行 `cases.json` 中的 10 道问题，会调用聊天模型并写入历史。
 - `run_eval.py`：旧共享接口脚本，仅作为历史记录保留，当前版本不要运行。
 
@@ -126,6 +127,14 @@ python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --da
 - 报告：`outputs/rag_eval/retrieval_20261219_114136Z_a84496a2.json`（基础）、`outputs/rag_eval/retrieval_20261219_114153Z_dcac4aef.json`（补充）。
 - f03 保持第 1，f07 从第 2 升到第 1。等权 RRF 的中间版本会让 f03 掉到第 3（补充题集 MRR 降到 0.9444），因此最终加入向量 top1/top2 置信度门控。
 - 置信度阈值参考了 f03 和 f07，补充题集因此应视为开发集；升级后的 100% 不是独立测试结果。
+
+### 2026-12-19 独立复验（holdout，阈值冻结后）
+
+在最终置信度门控和 RRF 配置确定后，使用未参与调参的第三套题集 `retrieval_cases_holdout_v1.json`（12 道新问法，同一组 6 份文档和事实）复跑：
+
+- 纯向量（`--mode vector`）：Hit@1 100%，Hit@4 100%，MRR@4 1.0；报告 `retrieval_20261219_115145Z_7dc46f5d.json`。
+- 混合检索（`--mode hybrid`）：Hit@1 100%，Hit@4 100%，MRR@4 1.0；报告 `retrieval_20261219_115153Z_affc0dd9.json`。
+- 结论：未发现混合检索在新问法上退化；但纯向量在 holdout 上本来就是满分，因此这套题不能区分两者优劣。它只能说明“新问法下没有变差”，不能外推为通用提升。
 
 ### 排序混淆案例与网页核验
 

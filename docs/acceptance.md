@@ -36,7 +36,7 @@
 ## 数据与部署
 
 - .env、真实密钥、上传文档、模型缓存、数据库备份不进入 Git。
-- 备份应包括 MySQL、data/documents、data/vector_store；GitHub 代码不等于这些数据的备份。
+- 备份应包括 MySQL、data/documents、data/vector_store、data/checkpoints.sqlite；GitHub 代码不等于这些数据的备份。
 - 索引清理仅停服后执行，先预览、备份，不对活动集合操作。
 - Docker 构建/首次真实模型下载可能占较多空间，先确认磁盘位置。不要同时启动多个写同一 Chroma 目录的服务。
 - 发布公网前另行完成 TLS、限流、权限复核、备份恢复演练和负载/安全测试。当前演示验收不能替代这些步骤。

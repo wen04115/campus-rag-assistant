@@ -1,7 +1,11 @@
 import logging
+import os
+import sqlite3
+from pathlib import Path
 from typing import TypedDict
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
@@ -9,6 +13,30 @@ from app import knowledge_chat as chat_service
 
 
 logger = logging.getLogger(__name__)
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CHECKPOINT_PATH = ROOT / "data" / "checkpoints.sqlite"
+
+
+def create_checkpointer(db_path: str | Path | None = None):
+    """默认使用持久化 SQLite；单元测试可通过环境变量切回内存。"""
+    if db_path is None and os.getenv(
+        "RAG_CHECKPOINT_BACKEND", "sqlite"
+    ).lower() == "memory":
+        return InMemorySaver()
+
+    if db_path is not None:
+        path = Path(db_path)
+    else:
+        path = Path(os.getenv("RAG_CHECKPOINT_PATH") or DEFAULT_CHECKPOINT_PATH)
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, check_same_thread=False)
+    connection.execute("PRAGMA journal_mode=WAL")
+    connection.execute("PRAGMA busy_timeout=5000")
+    saver = SqliteSaver(connection)
+    saver.setup()
+    return saver
 
 
 class KnowledgeState(TypedDict, total=False):
@@ -267,10 +295,11 @@ def generate_stream(state: KnowledgeState) -> dict:
                     logger.exception("关闭模型数据流失败")
 
 
-checkpointer = InMemorySaver()
+checkpointer = create_checkpointer()
 
 
-def build_knowledge_graph():
+def build_knowledge_graph(checkpointer_override=None):
+    saver = checkpointer_override or checkpointer
     builder = StateGraph(KnowledgeState)
     builder.add_node("rewrite", rewrite)
     builder.add_node("retrieve", retrieve)
@@ -293,7 +322,7 @@ def build_knowledge_graph():
     builder.add_edge("requery", "retrieve")
     builder.add_edge("generate", END)
     builder.add_edge("generate_stream", END)
-    return builder.compile(checkpointer=checkpointer)
+    return builder.compile(checkpointer=saver)
 
 
 graph = build_knowledge_graph()

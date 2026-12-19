@@ -1,0 +1,81 @@
+{
+  "name": "multi_doc_retrieval_holdout_v1",
+  "purpose": "unseen_phrasings_after_freezing_threshold",
+  "knowledge_base_id": 5,
+  "knowledge_base_name": "RAG评测_多文档_v1",
+  "top_k": 4,
+  "cases": [
+    {
+      "id": "h01",
+      "question": "我是转正后的正式员工，工作日必须在岗的时间段和每周到岗天数怎么规定？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": ["工作日09:30至18:00", "每周到岗5天"]
+    },
+    {
+      "id": "h02",
+      "question": "季度目标通常要交给谁审核？提交截止时间是什么节点？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": ["每季度第一个周五前提交", "由直属主管审核"]
+    },
+    {
+      "id": "h03",
+      "question": "正式员工因公出差，住宿和市内交通的报销额度分别是多少？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": ["住宿报销上限为每晚400元", "市内交通报销上限为每天100元"]
+    },
+    {
+      "id": "h04",
+      "question": "已经批准长期远程办公的正式员工，家里网络费用每月能报多少？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": ["经批准长期远程办公的正式员工", "每月家庭宽带报销上限为80元"]
+    },
+    {
+      "id": "h05",
+      "question": "实习生刚入职第一周，需要完成哪些准备工作，学习计划什么时候交给谁？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": ["实习第一周需要完成环境搭建和项目文档阅读", "周五前向业务导师提交学习计划"]
+    },
+    {
+      "id": "h06",
+      "question": "实习生如果想申请在家远程办公，需要提前几天向谁提出？一周最多几天？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": ["提前1个工作日向业务导师申请", "每周最多远程办公1天"]
+    },
+    {
+      "id": "h07",
+      "question": "实习生因公出差回来后，报销申请的期限和审核人是谁？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": ["出差结束后7个自然日内提交报销申请", "由业务导师审核"]
+    },
+    {
+      "id": "h08",
+      "question": "实习生家里宽带的费用公司负担吗？因公出差住宿每晚报销封顶多少？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": ["实习生不享受家庭宽带费用报销", "住宿报销上限为每晚200元"]
+    },
+    {
+      "id": "h09",
+      "question": "供应商派来的外包人员申请远程服务，需要提前多久、由哪两方负责人审批？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": ["提前3个工作日提交", "供应商负责人和公司项目负责人共同审批"]
+    },
+    {
+      "id": "h10",
+      "question": "外包人员每周最多可以远程服务几天？服务周报的提交时间和接收人是什么？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": ["每周最多远程服务1天", "每周五下班前向公司项目负责人提交服务周报"]
+    },
+    {
+      "id": "h11",
+      "question": "外包人员出差住宿费用如何结算，公司是否规定统一上限？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": ["住宿费用按供应商合同约定结算", "没有规定统一金额上限"]
+    },
+    {
+      "id": "h12",
+      "question": "外包人员出差结束后把费用材料交给谁、几天内交？供应商每月的汇总表要在几号前交？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": ["出差结束后10个自然日内向供应商提交材料", "供应商每月5日前向公司项目负责人提交上月费用汇总"]
+    }
+  ]
+}

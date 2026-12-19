@@ -1,0 +1,406 @@
+{
+  "name": "multi_doc_retrieval_v2",
+  "purpose": "expanded_8_document_corpus_44_questions",
+  "knowledge_base_id": 10,
+  "knowledge_base_name": "RAG评测_多文档_v2",
+  "documents": [
+    "contractor_expense.md",
+    "contractor_work.md",
+    "employee_expense.md",
+    "employee_leave.md",
+    "employee_work.md",
+    "intern_expense.md",
+    "intern_leave.md",
+    "intern_work.md"
+  ],
+  "top_k": 4,
+  "cases": [
+    {
+      "id": "r01",
+      "question": "实习生想在家办公，应该提前多久找谁申请？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": [
+        "提前1个工作日向业务导师申请"
+      ]
+    },
+    {
+      "id": "r02",
+      "question": "实习生每天的核心工作时段和每周最低到岗天数分别是多少？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": [
+        "工作日10:00至17:00",
+        "每周至少到岗4天"
+      ]
+    },
+    {
+      "id": "r03",
+      "question": "正式员工申请远程办公需要提前多久？每周最多可以远程几天？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": [
+        "提前2个工作日向直属主管申请",
+        "每周最多远程办公2天"
+      ]
+    },
+    {
+      "id": "r04",
+      "question": "正式员工的季度目标最晚什么时候交，由谁审核？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": [
+        "每季度第一个周五前提交",
+        "由直属主管审核"
+      ]
+    },
+    {
+      "id": "r05",
+      "question": "外包人员申请远程服务要提前几个工作日，需要哪些人审批？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": [
+        "提前3个工作日提交",
+        "供应商负责人和公司项目负责人共同审批"
+      ]
+    },
+    {
+      "id": "r06",
+      "question": "外包人员的服务周报什么时候交，交给谁？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": [
+        "每周五下班前向公司项目负责人提交服务周报"
+      ]
+    },
+    {
+      "id": "r07",
+      "question": "实习生出差时，住宿和市内交通分别最多能报销多少？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": [
+        "住宿报销上限为每晚200元",
+        "市内交通报销上限为每天50元"
+      ]
+    },
+    {
+      "id": "r08",
+      "question": "实习生出差回来多久之内要报销？家里的宽带能报销吗？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": [
+        "出差结束后7个自然日内提交报销申请",
+        "不享受家庭宽带费用报销"
+      ]
+    },
+    {
+      "id": "r09",
+      "question": "正式员工因公出差，每晚住宿和每天市内交通的报销上限分别是多少？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": [
+        "住宿报销上限为每晚400元",
+        "市内交通报销上限为每天100元"
+      ]
+    },
+    {
+      "id": "r10",
+      "question": "经批准长期远程办公的正式员工，家庭宽带每月最多可以报销多少钱？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": [
+        "每月家庭宽带报销上限为80元"
+      ]
+    },
+    {
+      "id": "r11",
+      "question": "外包人员出差住宿是否有公司统一规定的报销上限，按什么标准结算？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": [
+        "住宿费用按供应商合同约定结算",
+        "没有规定统一金额上限"
+      ]
+    },
+    {
+      "id": "r12",
+      "question": "外包人员出差结束后，应在多久内向谁提交费用材料？供应商每月什么时候提交费用汇总？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": [
+        "出差结束后10个自然日内向供应商提交材料",
+        "供应商每月5日前向公司项目负责人提交上月费用汇总"
+      ]
+    },
+    {
+      "id": "f01",
+      "question": "我刚来实习，第一周除了把开发环境配好、读完项目资料，还要交什么？最晚哪天交给谁？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": [
+        "实习第一周需要完成环境搭建和项目文档阅读",
+        "周五前向业务导师提交学习计划"
+      ]
+    },
+    {
+      "id": "f02",
+      "question": "实习生每周可以有两天不去办公室、在家干活吗？请给出制度中的每周上限。",
+      "expected_document": "intern_work.md",
+      "expected_evidence": [
+        "每周最多远程办公1天"
+      ]
+    },
+    {
+      "id": "f03",
+      "question": "转正以后，每天必须在岗的时间还是十点到下午五点吗？一周要来公司几天？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": [
+        "正式员工的核心工作时间为工作日09:30至18:00",
+        "每周到岗5天"
+      ]
+    },
+    {
+      "id": "f04",
+      "question": "正式员工想一周居家办公两天，得提前几个工作日跟谁报备？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": [
+        "提前2个工作日向直属主管申请",
+        "每周最多远程办公2天"
+      ]
+    },
+    {
+      "id": "f05",
+      "question": "供应商派来的外包同事每天几点开始现场服务、几点结束，每周到岗几天？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": [
+        "外包人员的现场服务时间为工作日09:00至18:00",
+        "每周到岗5天"
+      ]
+    },
+    {
+      "id": "f06",
+      "question": "外包同事说自己也能像正式员工一样每周远程两天，这符合制度吗？外包人员的每周上限是多少？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": [
+        "外包人员每周最多远程服务1天"
+      ]
+    },
+    {
+      "id": "f07",
+      "question": "我还在实习期，出差回来要在几天以内申请报销，最后由谁审核？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": [
+        "出差结束后7个自然日内提交报销申请",
+        "由业务导师审核"
+      ]
+    },
+    {
+      "id": "f08",
+      "question": "实习生能把家里的上网费报给公司吗？如果因公出差，住酒店每晚最多报多少？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": [
+        "实习生不享受家庭宽带费用报销",
+        "住宿报销上限为每晚200元"
+      ]
+    },
+    {
+      "id": "f09",
+      "question": "我是正式员工，出差刚结束，报销申请可以拖多久？要由业务导师还是直属主管审核？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": [
+        "出差结束后15个自然日内提交报销申请",
+        "由直属主管审核"
+      ]
+    },
+    {
+      "id": "f10",
+      "question": "公司批准我长期居家办公了，作为正式员工，我家每月网费最多可以报销多少？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": [
+        "经批准长期远程办公的正式员工",
+        "每月家庭宽带报销上限为80元"
+      ]
+    },
+    {
+      "id": "f11",
+      "question": "我是外包人员，差旅票据能直接走公司员工的报销系统吗？材料应该交给谁，多久之内交？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": [
+        "外包人员不向公司员工报销系统提交费用申请",
+        "出差结束后10个自然日内向供应商提交材料"
+      ]
+    },
+    {
+      "id": "f12",
+      "question": "外包同事的家庭网费能由公司直接报销吗？供应商上个月的费用汇总应该在本月几号前交给谁？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": [
+        "公司不直接报销外包人员的家庭宽带费用",
+        "供应商每月5日前向公司项目负责人提交上月费用汇总"
+      ]
+    },
+    {
+      "id": "h01",
+      "question": "我是转正后的正式员工，工作日必须在岗的时间段和每周到岗天数怎么规定？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": [
+        "工作日09:30至18:00",
+        "每周到岗5天"
+      ]
+    },
+    {
+      "id": "h02",
+      "question": "季度目标通常要交给谁审核？提交截止时间是什么节点？",
+      "expected_document": "employee_work.md",
+      "expected_evidence": [
+        "每季度第一个周五前提交",
+        "由直属主管审核"
+      ]
+    },
+    {
+      "id": "h03",
+      "question": "正式员工因公出差，住宿和市内交通的报销额度分别是多少？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": [
+        "住宿报销上限为每晚400元",
+        "市内交通报销上限为每天100元"
+      ]
+    },
+    {
+      "id": "h04",
+      "question": "已经批准长期远程办公的正式员工，家里网络费用每月能报多少？",
+      "expected_document": "employee_expense.md",
+      "expected_evidence": [
+        "经批准长期远程办公的正式员工",
+        "每月家庭宽带报销上限为80元"
+      ]
+    },
+    {
+      "id": "h05",
+      "question": "实习生刚入职第一周，需要完成哪些准备工作，学习计划什么时候交给谁？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": [
+        "实习第一周需要完成环境搭建和项目文档阅读",
+        "周五前向业务导师提交学习计划"
+      ]
+    },
+    {
+      "id": "h06",
+      "question": "实习生如果想申请在家远程办公，需要提前几天向谁提出？一周最多几天？",
+      "expected_document": "intern_work.md",
+      "expected_evidence": [
+        "提前1个工作日向业务导师申请",
+        "每周最多远程办公1天"
+      ]
+    },
+    {
+      "id": "h07",
+      "question": "实习生因公出差回来后，报销申请的期限和审核人是谁？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": [
+        "出差结束后7个自然日内提交报销申请",
+        "由业务导师审核"
+      ]
+    },
+    {
+      "id": "h08",
+      "question": "实习生家里宽带的费用公司负担吗？因公出差住宿每晚报销封顶多少？",
+      "expected_document": "intern_expense.md",
+      "expected_evidence": [
+        "实习生不享受家庭宽带费用报销",
+        "住宿报销上限为每晚200元"
+      ]
+    },
+    {
+      "id": "h09",
+      "question": "供应商派来的外包人员申请远程服务，需要提前多久、由哪两方负责人审批？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": [
+        "提前3个工作日提交",
+        "供应商负责人和公司项目负责人共同审批"
+      ]
+    },
+    {
+      "id": "h10",
+      "question": "外包人员每周最多可以远程服务几天？服务周报的提交时间和接收人是什么？",
+      "expected_document": "contractor_work.md",
+      "expected_evidence": [
+        "每周最多远程服务1天",
+        "每周五下班前向公司项目负责人提交服务周报"
+      ]
+    },
+    {
+      "id": "h11",
+      "question": "外包人员出差住宿费用如何结算，公司是否规定统一上限？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": [
+        "住宿费用按供应商合同约定结算",
+        "没有规定统一金额上限"
+      ]
+    },
+    {
+      "id": "h12",
+      "question": "外包人员出差结束后把费用材料交给谁、几天内交？供应商每月的汇总表要在几号前交？",
+      "expected_document": "contractor_expense.md",
+      "expected_evidence": [
+        "出差结束后10个自然日内向供应商提交材料",
+        "供应商每月5日前向公司项目负责人提交上月费用汇总"
+      ]
+    },
+    {
+      "id": "l01",
+      "question": "正式员工每年有几天带薪年假？未休完的年假可以结转到下一年度吗？",
+      "expected_document": "employee_leave.md",
+      "expected_evidence": [
+        "每年享有5天带薪年假",
+        "年假不结转到下一年度"
+      ]
+    },
+    {
+      "id": "l02",
+      "question": "正式员工请病假需要提交什么证明？",
+      "expected_document": "employee_leave.md",
+      "expected_evidence": [
+        "二级以上医院出具的病假证明"
+      ]
+    },
+    {
+      "id": "l03",
+      "question": "正式员工请事假需要提前几个工作日向谁申请？",
+      "expected_document": "employee_leave.md",
+      "expected_evidence": [
+        "提前3个工作日向直属主管申请"
+      ]
+    },
+    {
+      "id": "l04",
+      "question": "正式员工连续请假超过3个工作日，还需要谁审批？",
+      "expected_document": "employee_leave.md",
+      "expected_evidence": [
+        "连续请假超过3个工作日",
+        "部门负责人审批"
+      ]
+    },
+    {
+      "id": "l05",
+      "question": "实习生请假需要提前几个工作日向谁申请？由谁审批？",
+      "expected_document": "intern_leave.md",
+      "expected_evidence": [
+        "提前1个工作日向业务导师申请",
+        "由业务导师审批"
+      ]
+    },
+    {
+      "id": "l06",
+      "question": "实习生请病假需要提交什么证明？",
+      "expected_document": "intern_leave.md",
+      "expected_evidence": [
+        "学校医务室或医院出具的病假证明"
+      ]
+    },
+    {
+      "id": "l07",
+      "question": "实习生连续请假超过2个工作日，需要谁批准？",
+      "expected_document": "intern_leave.md",
+      "expected_evidence": [
+        "连续请假超过2个工作日",
+        "业务导师和部门负责人共同批准"
+      ]
+    },
+    {
+      "id": "l08",
+      "question": "实习生有带薪年假吗？",
+      "expected_document": "intern_leave.md",
+      "expected_evidence": [
+        "实习生不享受带薪年假"
+      ]
+    }
+  ]
+}

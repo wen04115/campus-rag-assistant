@@ -6,12 +6,10 @@
 演示文档均为虚构制度，不代表真实公司规定。
 
 - `run_retrieval_eval.py`：直接读取现有知识库索引，只做本地检索，不调用聊天模型、不写问答历史、不重建索引。默认混合模式，可用 `--mode vector` 复现纯向量基线。
-- `retrieval_cases_v1.json`：12 道基础检索题。
-- `retrieval_cases_followup_v1.json`：12 道补充检索题，增加口语改写、未测细节和相似制度混淆问题。
-- `retrieval_cases_holdout_v1.json`：12 道独立复验题，使用新的问法；阈值冻结后才运行，没有参与调参。
-- `retrieval_cases_leave_v1.json`：8 道扩展语料题，针对新增的正式员工/实习生请假制度；使用 8 文档语料。
-- `fixtures/multi_doc_v1/`：前三批题使用的 6 份 Markdown 文档。
-- `fixtures/multi_doc_v2/`：扩展语料，含原 6 份文档和新增的 `employee_leave.md`、`intern_leave.md`，共 8 份。
+- `retrieval_cases_v2.json`：当前主评测题集，8 文档 v2 语料上的 44 道题（原 36 题 + 新增 8 道请假制度题）。
+- `fixtures/multi_doc_v2/`：当前主评测语料，含原 6 份文档和新增的 `employee_leave.md`、`intern_leave.md`，共 8 份。
+- `retrieval_cases_v1.json`、`retrieval_cases_followup_v1.json`、`retrieval_cases_holdout_v1.json`：历史 6 文档语料上的 36 道题，用于复现早期结果。
+- `fixtures/multi_doc_v1/`：历史 6 文档语料。
 - `run_current_eval.py`：通过当前登录和知识库问答接口运行 `cases.json` 中的 10 道问题，会调用聊天模型并写入历史。
 - `run_generation_eval.py`：直接用当前 LangGraph 图运行同一批生成题，并用 LLM Judge 评 Faithfulness / Relevance / Key points；不需要 HTTP 服务和登录，但会调用真实聊天模型。
 - `run_eval.py`：旧共享接口脚本，仅作为历史记录保留，当前版本不要运行。
@@ -23,10 +21,10 @@
 
 1. 使用项目 README 的 Docker 步骤配置并启动服务，页面为 <http://127.0.0.1:8003/>。
 2. 登录，创建专用评测知识库：
-   - v1 语料：上传 `fixtures/multi_doc_v1/` 中的 6 份文档并建立索引。
-   - v2 扩展语料：上传 `fixtures/multi_doc_v2/` 中的 8 份文档并建立索引。
+   - 当前主评测 v2 语料：上传 `fixtures/multi_doc_v2/` 中的 8 份文档并建立索引。
+   - 历史复现 v1 语料：上传 `fixtures/multi_doc_v1/` 中的 6 份文档并建立索引。
 3. 不要把题集 JSON 上传到知识库，以免标准答案泄漏到检索内容。
-4. 本次环境里，前三批题集记录 v1 知识库 ID 为 `5`、名称为 `RAG评测_多文档_v1`；扩展题集 `retrieval_cases_leave_v1.json` 记录 v2 知识库 ID 为 `10`、名称为 `RAG评测_多文档_v2`。其他环境需按实际 ID、名称修改对应题集，运行命令输入知识库所属用户名。
+4. 本次环境里，当前主评测题集记录 v2 知识库 ID 为 `10`、名称为 `RAG评测_多文档_v2`；历史 v1 题集记录知识库 ID 为 `5`、名称为 `RAG评测_多文档_v1`。其他环境需按实际 ID、名称修改对应题集，运行命令输入知识库所属用户名。
 5. 模型必须已缓存；以下命令使用离线模式，不自动下载模型。
 
 两轮比较期间保持文档、索引、向量模型和 Top-K 不变。
@@ -44,23 +42,25 @@ docker compose stop backend
 $evalOwner = Read-Host "请输入评测知识库所属用户名"
 ```
 
-基础题集：
+当前主评测题集（v2，8 文档，44 题）：
+
+```powershell
+docker compose run --rm --no-deps -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 --volume "${PWD}/evals:/evals:ro" --volume "${PWD}/outputs/rag_eval:/reports" backend python -B /evals/run_retrieval_eval.py --username "$evalOwner" --dataset /evals/retrieval_cases_v2.json
+```
+
+历史基础题集（v1，6 文档）：
 
 ```powershell
 docker compose run --rm --no-deps -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 --volume "${PWD}/evals:/evals:ro" --volume "${PWD}/outputs/rag_eval:/reports" backend python -B /evals/run_retrieval_eval.py --username "$evalOwner" --dataset /evals/retrieval_cases_v1.json
 ```
 
-补充题集：
+历史补充题集（v1，6 文档）：
 
 ```powershell
 docker compose run --rm --no-deps -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 --volume "${PWD}/evals:/evals:ro" --volume "${PWD}/outputs/rag_eval:/reports" backend python -B /evals/run_retrieval_eval.py --username "$evalOwner" --dataset /evals/retrieval_cases_followup_v1.json
 ```
 
-扩展语料题集（8 文档）：
-
-```powershell
-docker compose run --rm --no-deps -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 --volume "${PWD}/evals:/evals:ro" --volume "${PWD}/outputs/rag_eval:/reports" backend python -B /evals/run_retrieval_eval.py --username "$evalOwner" --dataset /evals/retrieval_cases_leave_v1.json
-```
+历史 holdout（v1，6 文档）：把 `--dataset` 换成 `/evals/retrieval_cases_holdout_v1.json`。
 
 无论成功还是报错，完成后恢复服务：
 
@@ -77,10 +77,10 @@ Windows 本机（不走 Docker）也可以运行，需让模型缓存路径和�
 $env:HF_HOME = "$PWD/outputs/huggingface"
 $env:HF_HUB_OFFLINE = "1"
 $env:TRANSFORMERS_OFFLINE = "1"
-python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --dataset evals/retrieval_cases_v1.json --output-dir outputs/rag_eval --mode hybrid
+python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --dataset evals/retrieval_cases_v2.json --output-dir outputs/rag_eval --mode hybrid
 ```
 
-扩展语料题集把 `--dataset` 换成 `evals/retrieval_cases_leave_v1.json`，并确保本地已创建 8 文档 v2 知识库。
+复现历史 6 文档结果时，把 `--dataset` 换成对应的 `retrieval_cases*_v1.json`，并确保本地已创建 6 文档 v1 知识库。
 
 ## 指标与计时口径
 
@@ -98,6 +98,19 @@ python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --da
 
 排名指标可参考 [BEIR 的指标说明](https://github.com/beir-cellar/beir/wiki/Metrics-available)。
 本项目使用轻量自定义脚本与模拟数据，未运行 BEIR 官方基准。
+
+## 2026-12-19 当前主评测（8 文档 v2，44 题）
+
+使用 `retrieval_cases_v2.json` 在 v2 知识库（ID 10，8 文档共 8 个片段）上统一重跑：原 36 题 + 新增 8 道请假制度题。模型为 `BAAI/bge-small-zh-v1.5`，设备为 CPU，Top-K 为 4。
+
+- 纯向量：Hit@1 97.7%（43/44），Hit@4 100%，MRR@4 0.9886；中位数约 10.4 ms，最大约 12.9 ms；报告 `retrieval_20261219_130530Z_4c175220.json`。
+- 混合检索（BGE 向量 + BM25 + 置信度门控下的 RRF 重排）：Hit@1 100%（44/44），Hit@4 100%，MRR@4 1.0；中位数约 10.9 ms，最大约 12.1 ms；报告 `retrieval_20261219_130539Z_0538ad69.json`。
+- 分题集：纯向量在补充题集 f07 上正确证据排第 2（该组 Hit@1 11/12、MRR@4 0.9583），基础、独立复验和新增请假题集均为 100%；混合检索四组均为 100%。
+- 这里的 44 题全部在 8 文档 v2 语料上运行，与下面 6 文档 v1 的历史数字不能当作同一语料直接对比。
+
+## 历史评测记录（6 文档 v1 语料）
+
+以下为 6 文档 v1 语料上的 36 题历史结果，保留用于对比和复现。
 
 ## 2026-10-21 检索实测记录
 
@@ -149,14 +162,6 @@ python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --da
 - 混合检索（`--mode hybrid`）：Hit@1 100%，Hit@4 100%，MRR@4 1.0；报告 `retrieval_20261219_115153Z_affc0dd9.json`。
 - 结论：未发现混合检索在新问法上退化；但纯向量在 holdout 上本来就是满分，因此这套题不能区分两者优劣。它只能说明“新问法下没有变差”，不能外推为通用提升。
 
-### 2026-12-19 扩展语料复验（8 文档，8 题）
-
-新增 `fixtures/multi_doc_v2/`（原 6 份文档 + `employee_leave.md`、`intern_leave.md`）和 `retrieval_cases_leave_v1.json`（8 道请假制度题），在 v2 知识库上复跑：
-
-- 纯向量（`--mode vector`）：Hit@1 100%（8/8），Hit@4 100%，MRR@4 1.0；报告 `retrieval_20261219_125447Z_8ad9e53b.json`。
-- 混合检索（`--mode hybrid`）：Hit@1 100%（8/8），Hit@4 100%，MRR@4 1.0；报告 `retrieval_20261219_125455Z_8bfedb16.json`。
-- 结论：新增文档和题目没有区分出两种检索的优劣；语料从 6 份扩到 8 份，但只新增 8 道题，仍是小样本。
-
 ### 排序混淆案例与网页核验
 
 补充题 `f07`：“我还在实习期，出差回来要在几天以内申请报销，最后由谁审核？”
@@ -167,7 +172,7 @@ python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --da
 
 ### 局限
 
-四批检索题共 44 道：前三批 36 道基于 6 文档语料，扩展批 8 道基于 8 文档语料；均为人工构造短文档上的小样本，部分考查相同事实，不是外部独立测试集。
+当前主评测 44 道题基于 8 文档 v2 语料；历史 36 道题基于 6 文档 v1 语料。两者都是人工构造短文档上的小样本，部分题目重复考查相同事实，不是外部独立测试集。
 2026-10-21 的纯向量基线未使用补充题调参；但 2026-12-19 的置信度阈值调整使用了补充题集的 f03/f07，因此后续补充题应视为开发集。升级后的补充题 100% 不是独立测试结果。
 Top-K=4 而 v1/v2 语料总片段数仅为 6/8，Hit@4 较宽松；不能外推到长文档、大规模知识库、真实用户或高并发场景。
 两轮各执行一次，问题与机器负载不同，不能据耗时差异认定性能提升或退化；没有负载测试、P95 稳定性或优化前后对照结论。

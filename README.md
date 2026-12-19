@@ -4,7 +4,7 @@
 
 ## 系统架构
 
-![Campus RAG 当前架构（手绘版）](docs/rag-architecture.png)
+![Campus RAG 当前架构](docs/rag-architecture.png)
 
 - **建索引**：上传文件后，后端把原文存到本地。点「建立索引」后，用 BGE 算出文档片段的向量，再存进 Chroma。
 - **问答**：后端先检查知识库权限和文档快照，然后在 LangGraph 图里执行「查询改写 → 混合检索 → 相关性评分（必要时改写重试）→ 生成」。检索先查 Redis；缓存未命中时把 Chroma 向量检索和 BM25 关键词检索合并，再按置信度决定是否做 RRF 重排。完整回答、引用和会话标识会存到 MySQL。

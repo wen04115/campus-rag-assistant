@@ -15,3 +15,5 @@ pwdlib[argon2]==0.3.1
 SQLAlchemy==2.0.52
 PyMySQL[rsa]==1.2.3
 alembic==1.20.0
+redis==6.4.0
+langgraph==1.2.14

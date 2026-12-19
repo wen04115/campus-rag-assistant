@@ -11,6 +11,7 @@
 - `retrieval_cases_holdout_v1.json`：12 道独立复验题，使用新的问法；阈值冻结后才运行，没有参与调参。
 - `fixtures/multi_doc_v1/`：上述三批题使用的 6 份 Markdown 文档。
 - `run_current_eval.py`：通过当前登录和知识库问答接口运行 `cases.json` 中的 10 道问题，会调用聊天模型并写入历史。
+- `run_generation_eval.py`：直接用当前 LangGraph 图运行同一批生成题，并用 LLM Judge 评 Faithfulness / Relevance / Key points；不需要 HTTP 服务和登录，但会调用真实聊天模型。
 - `run_eval.py`：旧共享接口脚本，仅作为历史记录保留，当前版本不要运行。
 
 报告保存在项目根目录的 `outputs/rag_eval/`，默认不提交 Git。
@@ -142,16 +143,18 @@ python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --da
 
 第一条返回 `intern_work.md`，不包含报销期限；第二条返回 `intern_expense.md`，包含完整正确证据。
 网页单题验证回答为“出差结束后 7 个自然日内提交，由业务导师审核”，与展示片段中的原文一致。
-这证明本次候选中有正确证据且最终回答符合原文，不证明逐句引用绑定，也不代表其余 23 题已做最终回答测试。
+这证明本次候选中有正确证据且最终回答符合原文，不证明逐句引用绑定，也不代表其余题已做最终回答测试。
 
 ### 局限
 
-两批题共 24 道，均为同一组人工构造短文档上的小样本，部分考查相同事实，不是外部独立测试集。
+三批检索题共 36 道，均为同一组人工构造短文档上的小样本，部分考查相同事实，不是外部独立测试集。
 2026-10-21 的纯向量基线未使用补充题调参；但 2026-12-19 的置信度阈值调整使用了补充题集的 f03/f07，因此后续补充题应视为开发集。升级后的补充题 100% 不是独立测试结果。
 Top-K=4 而总片段数仅为 6，Hit@4 较宽松；不能外推到长文档、大规模知识库、真实用户或高并发场景。
 两轮各执行一次，问题与机器负载不同，不能据耗时差异认定性能提升或退化；没有负载测试、P95 稳定性或优化前后对照结论。
 
-## 当前接口的最终问答评测
+## 最终问答评测
+
+### 通过 HTTP 当前接口
 
 使用专用单文档基线知识库（脚本默认 ID=4，名称 `RAG评测_基线_v1`），仅上传 `fixtures/internship_policy.md` 并索引。
 不同环境需核对 `run_current_eval.py` 中的 `BASE_URL`、`KB_ID`、名称校验和 `LIMIT`。
@@ -165,6 +168,22 @@ python evals/run_current_eval.py
 默认执行 10 题，可能产生聊天模型费用并新增历史，不自动重试；请求失败会停止后续问答。
 人工检查 `answer`、`expected_points` 和 `citations`；HTTP 成功不等于答案正确。
 此脚本的 `elapsed_seconds` 为客户端端到端时间，与上述只检索耗时不能直接比较。
+
+### 直接调用当前图与 LLM Judge
+
+`run_generation_eval.py` 使用同一个单文档基线库（KB 4）和 `cases.json`，不经过 HTTP 登录，直接运行当前 LangGraph 问答图；每个回答再由 LLM Judge 评三项 0/1 指标：Faithfulness（是否有资料依据）、Relevance（是否切题）、Key points（是否覆盖期望要点，无答案题是否拒答且不编造）。会调用真实聊天模型。
+
+```powershell
+$env:HF_HOME = "$PWD/outputs/huggingface"
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+python -B evals/run_generation_eval.py --yes
+```
+
+- `--limit 1` 可以先跑 1 题；不加 `--yes` 会要求输入 `RUN` 确认。
+- Judge 默认使用 `CHAT_MODEL`，可用 `JUDGE_MODEL` 指定另一个模型。
+- 2026-12-19 结果：10/10 题生成成功，10/10 题评分成功，三项均为 1.0（7 道可回答题和 3 道无答案题分组后也均为 1.0）；报告 `outputs/rag_eval/generation_20261219_120218Z_be79f454.json`。
+- 局限：只有 10 道题、1 份短文档，Judge 与生成使用相同模型，分数只能作为回归基线，不能当作人工正确率。
 
 ---
 

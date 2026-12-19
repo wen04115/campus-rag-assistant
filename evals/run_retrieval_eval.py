@@ -30,6 +30,10 @@ def main():
     parser.add_argument("--dataset", type=Path,
                         default=Path(__file__).with_name("retrieval_cases_v1.json"),
                         help="Path to a retrieval evaluation JSON dataset")
+    parser.add_argument("--output-dir", type=Path, default=Path("/reports"),
+                        help="Directory where the JSON report is written")
+    parser.add_argument("--mode", choices=("vector", "hybrid"), default="hybrid",
+                        help="Retrieval mode: vector-only or BM25+vector RRF")
     args = parser.parse_args()
     dataset_path = args.dataset
     raw = dataset_path.read_bytes()
@@ -47,6 +51,7 @@ def main():
     from sqlalchemy.orm import Session
     from langchain_chroma import Chroma
     from app.database import engine
+    from app.hybrid_retrieval import search_knowledge_base
     from app.models import KnowledgeBase, KnowledgeDocument, User
     from app.rag import VECTOR_DIR, _embeddings
 
@@ -94,16 +99,27 @@ def main():
         if not any(supports(case, row["content"], row["metadata"]) for row in rows):
             raise ValueError(f"Gold evidence not found in any complete chunk: {case['id']}")
 
+    def retrieve(question):
+        if args.mode == "vector":
+            return store.similarity_search(
+                question, k=k, filter={"knowledge_base_id": kb_id}
+            )
+        return search_knowledge_base(
+            store,
+            question,
+            collection_name=collection,
+            knowledge_base_id=kb_id,
+            top_k=k,
+        )
+
     # Warm up the local model and index; this query is excluded from metrics.
     started = time.perf_counter()
-    store.similarity_search("检索评测预热", k=k, filter={"knowledge_base_id": kb_id})
+    retrieve("检索评测预热")
     warmup_seconds = time.perf_counter() - started
     results = []
     for case in cases:
         started = time.perf_counter()
-        matched = store.similarity_search(
-            case["question"], k=k, filter={"knowledge_base_id": kb_id}
-        )
+        matched = retrieve(case["question"])
         seconds = time.perf_counter() - started
         candidates = []
         for rank, doc in enumerate(matched, 1):
@@ -133,6 +149,7 @@ def main():
         "created_at": datetime.now(UTC).isoformat(),
         "dataset_sha256": hashlib.sha256(raw).hexdigest(),
         "dataset_name": dataset["name"], "purpose": dataset["purpose"],
+        "retrieval_mode": args.mode,
         "knowledge_base_id": kb_id, "knowledge_base_name": dataset["knowledge_base_name"],
         "collection": collection, "top_k": k, "chunk_count": len(rows),
         "embedding_model": os.getenv("LOCAL_EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5"),
@@ -142,9 +159,9 @@ def main():
         "relevance_rule": "exact source filename and all gold phrases in one chunk; whitespace ignored",
         "corpus": rows, "metrics": metrics, "results": results,
     }
-    output = Path("/reports")
+    output = args.output_dir
     if not output.is_dir():
-        raise ValueError("Mount the report directory at /reports")
+        raise ValueError("Mount the report directory or pass --output-dir")
     path = output / f"retrieval_{datetime.now(UTC):%Y%m%d_%H%M%SZ}_{uuid4().hex[:8]}.json"
     with path.open("x", encoding="utf-8") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=2)

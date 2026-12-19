@@ -13,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from app.hybrid_retrieval import search_knowledge_base
 from app.knowledge_history import load_conversation_messages, save_chat_record
 from app.auth import get_current_user
 from app.database import engine, get_db
@@ -126,10 +127,11 @@ def retrieve_chunks(
                 persist_directory=str(VECTOR_DIR),
                 create_collection_if_not_exists=False,
             )
-            matched = store.similarity_search(
+            matched = search_knowledge_base(
+                store,
                 question,
-                k=4,
-                filter={"knowledge_base_id": knowledge_base_id},
+                collection_name=collection_name,
+                knowledge_base_id=knowledge_base_id,
             )
         retrieval_succeeded = True
     except Exception as exc:
@@ -256,6 +258,8 @@ def chat_with_knowledge_base(
         "conversation_id": conversation_id,
         "history": history,
         "streaming": False,
+        "retries": 0,
+        "needs_retry": False,
     }
     config = {
         "configurable": {
@@ -329,6 +333,8 @@ def stream_with_knowledge_base(
         "conversation_id": conversation_id,
         "history": history,
         "streaming": True,
+        "retries": 0,
+        "needs_retry": False,
     }
     config = {
         "configurable": {

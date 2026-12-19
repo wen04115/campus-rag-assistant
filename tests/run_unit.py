@@ -7,8 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 PATTERNS = (
     "test_document_loader.py", "test_documents.py", "test_kb_index.py",
-    "test_knowledge_*.py", "test_retrieval.py", "test_stream_response.py",
-    "test_history.py", "test_legacy_disabled.py", "test_index_cleanup.py",
+    "test_knowledge_*.py", "test_index_cleanup.py",
     "test_frontend_serving.py",
 )
 

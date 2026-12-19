@@ -132,7 +132,7 @@ class KnowledgeChatTests(unittest.TestCase):
             k=4,
             filter={"knowledge_base_id": self.library_id},
         )
-        self.model.assert_called_once()
+        self.assertEqual(self.model.call_count, 2)
         self.chain.invoke.assert_called_once()
 
     def test_other_user_is_rejected_before_retrieval(self):
@@ -249,15 +249,17 @@ class KnowledgeChatTests(unittest.TestCase):
         self.assertIsNotNone(record.created_at)
 
     def test_followup_uses_conversation_history(self):
-        self.model.return_value.invoke.return_value = SimpleNamespace(
-            content="改写后的问题",
-        )
+        self.model.return_value.invoke.side_effect = [
+            SimpleNamespace(content="YES"),
+            SimpleNamespace(content="改写后的问题"),
+            SimpleNamespace(content="YES"),
+        ]
 
         first = self.ask(self.user_a)
         conversation_id = first["conversation_id"]
 
         self.assertIsInstance(conversation_id, str)
-        self.model.return_value.invoke.assert_not_called()
+        self.assertEqual(self.model.return_value.invoke.call_count, 1)
 
         second = self.ask(
             self.user_a,
@@ -266,9 +268,13 @@ class KnowledgeChatTests(unittest.TestCase):
         )
 
         self.assertEqual(second["conversation_id"], conversation_id)
+        self.assertEqual(self.model.return_value.invoke.call_count, 3)
 
-        self.model.return_value.invoke.assert_called_once()
-        rewrite_prompt = self.model.return_value.invoke.call_args.args[0]
+        calls = self.model.return_value.invoke.call_args_list
+        self.assertIn("判断下面资料是否足以回答用户问题", calls[0].args[0])
+        self.assertIn("资料说了什么？", calls[0].args[0])
+
+        rewrite_prompt = calls[1].args[0]
         self.assertIn("资料说了什么？", rewrite_prompt)
         self.assertIn("这是测试回答", rewrite_prompt)
         self.assertIn("那它的条件呢？", rewrite_prompt)
@@ -280,6 +286,25 @@ class KnowledgeChatTests(unittest.TestCase):
         self.assertEqual(
             self.chain.invoke.call_args.args[0]["question"],
             "改写后的问题",
+        )
+
+    def test_grade_retries_with_rewritten_query(self):
+        self.model.return_value.invoke.side_effect = [
+            SimpleNamespace(content="NO"),
+            SimpleNamespace(content="新的检索问题"),
+            SimpleNamespace(content="YES"),
+        ]
+
+        result = self.ask(self.user_a)
+
+        self.assertEqual(result["answer"], "这是测试回答")
+        calls = self.store.similarity_search.call_args_list
+        self.assertEqual(calls[0].args[0], "资料说了什么？")
+        self.assertEqual(calls[1].args[0], "新的检索问题")
+        self.assertEqual(self.model.return_value.invoke.call_count, 3)
+        self.assertEqual(
+            self.chain.invoke.call_args.args[0]["question"],
+            "新的检索问题",
         )
 
     def test_logs_retrieval_and_reported_usage_with_the_same_request_id(self):
@@ -297,9 +322,24 @@ class KnowledgeChatTests(unittest.TestCase):
         self.assertEqual(event, "retrieval")
         self.assertGreaterEqual(retrieval.call_args.kwargs["elapsed_ms"], 0)
         self.assertEqual(retrieval.call_args.kwargs["matched_chunks"], 1)
-        usage.assert_called_once_with(
-            "token_usage", request_id, mode="standard", status="reported",
-            input_tokens=40, output_tokens=10, total_tokens=50,
+        standard_calls = [
+            usage_call for usage_call in usage.call_args_list
+            if usage_call.kwargs.get("mode") == "standard"
+        ]
+        self.assertEqual(len(standard_calls), 1)
+        self.assertEqual(
+            standard_calls[0].args,
+            ("token_usage", request_id),
+        )
+        self.assertEqual(
+            standard_calls[0].kwargs,
+            {
+                "mode": "standard",
+                "status": "reported",
+                "input_tokens": 40,
+                "output_tokens": 10,
+                "total_tokens": 50,
+            },
         )
 
     def test_reuses_verified_chunks_only_for_the_current_index(self):

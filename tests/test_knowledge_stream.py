@@ -170,9 +170,24 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([event["type"] for event in events], ["metadata", "token", "done"])
         request_id = self.retrieve_chunks.call_args.kwargs["request_id"]
-        usage.assert_called_once_with(
-            "token_usage", request_id, mode="stream", status="reported",
-            input_tokens=40, output_tokens=10, total_tokens=50,
+        stream_calls = [
+            usage_call for usage_call in usage.call_args_list
+            if usage_call.kwargs.get("mode") == "stream"
+        ]
+        self.assertEqual(len(stream_calls), 1)
+        self.assertEqual(
+            stream_calls[0].args,
+            ("token_usage", request_id),
+        )
+        self.assertEqual(
+            stream_calls[0].kwargs,
+            {
+                "mode": "stream",
+                "status": "reported",
+                "input_tokens": 40,
+                "output_tokens": 10,
+                "total_tokens": 50,
+            },
         )
 
     async def test_index_change_prevents_done_event(self):

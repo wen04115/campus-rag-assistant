@@ -29,7 +29,7 @@
 ## 只检索评测：运行命令
 
 以下 PowerShell 命令均在项目根目录执行。
-使用现有 Docker 镜像，额外挂载题集和报告目录，不需要为了评测重新构建镜像。
+使用当前代码构建的 Docker 镜像，额外挂载题集和报告目录。脚本默认使用混合检索（`--mode hybrid`）；复现升级前的纯向量基线需要加 `--mode vector` 并重建镜像。
 
 先停止后端并填写知识库所属用户名：
 
@@ -59,6 +59,15 @@ docker compose up -d --no-build backend
 报错时先检查日志，不要通过清空数据或重建索引来绕过问题。
 脚本使用本地数据库读取权限核对知识库所属用户，不是 HTTP 登录或用户隔离安全测试。
 
+Windows 本机（不走 Docker）也可以运行，需让模型缓存路径和离线环境变量与 Docker 一致，并指定报告目录：
+
+```powershell
+$env:HF_HOME = "$PWD/outputs/huggingface"
+$env:HF_HUB_OFFLINE = "1"
+$env:TRANSFORMERS_OFFLINE = "1"
+python -B evals/run_retrieval_eval.py --username <评测库所属用户名> --dataset evals/retrieval_cases_v1.json --output-dir outputs/rag_eval --mode hybrid
+```
+
 ## 指标与计时口径
 
 每题以“来源文件名一致，且同一个完整片段包含全部预期证据”为相关性标准，匹配时忽略空白字符。
@@ -67,7 +76,7 @@ docker compose up -d --no-build backend
 - Hit@1：正确证据排在第一位的题目比例。
 - Hit@4：前四个片段中至少存在一个完整正确证据片段的题目比例。
 - MRR@4：正确证据首次出现排名的倒数均值；前四条未命中记为 0。
-- `median_seconds` / `max_seconds`：预热后、模型复用条件下，本地问题向量化加 Chroma 查询的耗时中位数和最大值。
+- `median_seconds` / `max_seconds`：预热后、模型复用条件下，本地问题向量化加 Chroma 查询（混合模式还包含 BM25 与 RRF 重排）的耗时中位数和最大值。
 
 计时不包含模型加载、HTTP 请求、聊天生成和历史保存；`model_load_seconds` 和 `warmup_seconds` 单独记录。
 当前问答接口的模型实例生命周期与本脚本不同，不能把这些数字当作线上接口或完整回答延迟。
@@ -99,6 +108,25 @@ docker compose up -d --no-build backend
 - 题集 SHA-256：`c123db8cfc8c8bb14cd8a3b9e4bc15ff76e9632b9c7d11bb9673956f0b6a7944`。
 - 本地报告：`retrieval_20261021_080942Z_c32c6d0e.json`。
 
+### 2026-12-19 本地复跑（检索升级前基线）
+
+在完成 LangGraph 化和多轮会话之后、检索升级之前，用本机 Python 和缓存 BGE 模型复跑，结果与 2026-10-21 一致：
+
+- 基础题集：Hit@1 100%（12/12），Hit@4 100%，MRR@4 1.0。
+- 补充题集：Hit@1 91.7%（11/12），Hit@4 100%，MRR@4 0.9583。
+- 报告：`outputs/rag_eval/retrieval_20261219_113102Z_b66035a5.json`（基础）、`outputs/rag_eval/retrieval_20261219_113126Z_b0ab49f9.json`（补充）。
+- 本地每条约 0.01 秒（模型已复用），与 2026-10-21 的 Docker 计时口径不同，不直接比较。
+
+### 2026-12-19 检索升级后（混合检索）
+
+使用 `--mode hybrid`（BGE 向量 + BM25 + 置信度门控下的 RRF 重排）复跑：
+
+- 基础题集：Hit@1 100%（12/12），Hit@4 100%，MRR@4 1.0。
+- 补充题集：Hit@1 100%（12/12），Hit@4 100%，MRR@4 1.0。
+- 报告：`outputs/rag_eval/retrieval_20261219_114136Z_a84496a2.json`（基础）、`outputs/rag_eval/retrieval_20261219_114153Z_dcac4aef.json`（补充）。
+- f03 保持第 1，f07 从第 2 升到第 1。等权 RRF 的中间版本会让 f03 掉到第 3（补充题集 MRR 降到 0.9444），因此最终加入向量 top1/top2 置信度门控。
+- 置信度阈值参考了 f03 和 f07，补充题集因此应视为开发集；升级后的 100% 不是独立测试结果。
+
 ### 排序混淆案例与网页核验
 
 补充题 `f07`：“我还在实习期，出差回来要在几天以内申请报销，最后由谁审核？”
@@ -110,7 +138,7 @@ docker compose up -d --no-build backend
 ### 局限
 
 两批题共 24 道，均为同一组人工构造短文档上的小样本，部分考查相同事实，不是外部独立测试集。
-补充题未用于本轮检索调参；若后续针对这些题调参，应将其视为开发集。
+2026-10-21 的纯向量基线未使用补充题调参；但 2026-12-19 的置信度阈值调整使用了补充题集的 f03/f07，因此后续补充题应视为开发集。升级后的补充题 100% 不是独立测试结果。
 Top-K=4 而总片段数仅为 6，Hit@4 较宽松；不能外推到长文档、大规模知识库、真实用户或高并发场景。
 两轮各执行一次，问题与机器负载不同，不能据耗时差异认定性能提升或退化；没有负载测试、P95 稳定性或优化前后对照结论。
 

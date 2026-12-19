@@ -117,6 +117,12 @@ class KnowledgeChatRecord(Base):
         nullable=False,
     )
 
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        index=True,
+    )
+
     question: Mapped[str] = mapped_column(
         String(500),
         nullable=False,

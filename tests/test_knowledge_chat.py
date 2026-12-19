@@ -1,13 +1,16 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi import HTTPException
 from langchain_core.documents import Document
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 
 from app import knowledge_chat as api
+from app import rag, retrieval_cache
 from app.models import (
     Base,
     KnowledgeBase,
@@ -19,6 +22,7 @@ from app.models import (
 
 class KnowledgeChatTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict("os.environ", {"RAG_REDIS_URL": ""}))
         engine = create_engine("sqlite+pysqlite:///:memory:")
         self.addCleanup(engine.dispose)
         Base.metadata.create_all(engine)
@@ -84,10 +88,13 @@ class KnowledgeChatTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return mocked
 
-    def ask(self, owner):
+    def ask(self, owner, *, question="资料说了什么？", conversation_id=None):
         return api.chat_with_knowledge_base(
             knowledge_base_id=self.library_id,
-            payload=api.KnowledgeQuestion(question="资料说了什么？"),
+            payload=api.KnowledgeQuestion(
+                question=question,
+                conversation_id=conversation_id,
+            ),
             db=self.db,
             current_user=owner,
         )
@@ -240,3 +247,127 @@ class KnowledgeChatTests(unittest.TestCase):
         self.assertEqual(record.sources, result["sources"])
         self.assertEqual(record.citations, result["citations"])
         self.assertIsNotNone(record.created_at)
+
+    def test_followup_uses_conversation_history(self):
+        self.model.return_value.invoke.return_value = SimpleNamespace(
+            content="改写后的问题",
+        )
+
+        first = self.ask(self.user_a)
+        conversation_id = first["conversation_id"]
+
+        self.assertIsInstance(conversation_id, str)
+        self.model.return_value.invoke.assert_not_called()
+
+        second = self.ask(
+            self.user_a,
+            question="那它的条件呢？",
+            conversation_id=conversation_id,
+        )
+
+        self.assertEqual(second["conversation_id"], conversation_id)
+
+        self.model.return_value.invoke.assert_called_once()
+        rewrite_prompt = self.model.return_value.invoke.call_args.args[0]
+        self.assertIn("资料说了什么？", rewrite_prompt)
+        self.assertIn("这是测试回答", rewrite_prompt)
+        self.assertIn("那它的条件呢？", rewrite_prompt)
+
+        self.assertEqual(
+            self.store.similarity_search.call_args.args[0],
+            "改写后的问题",
+        )
+        self.assertEqual(
+            self.chain.invoke.call_args.args[0]["question"],
+            "改写后的问题",
+        )
+
+    def test_logs_retrieval_and_reported_usage_with_the_same_request_id(self):
+        self.chain.invoke.return_value.usage_metadata = {
+            "input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
+        }
+
+        with (
+            patch.object(api, "write_metric") as retrieval,
+            patch("app.rag_metrics.write_metric") as usage,
+        ):
+            self.ask(self.user_a)
+
+        event, request_id = retrieval.call_args.args
+        self.assertEqual(event, "retrieval")
+        self.assertGreaterEqual(retrieval.call_args.kwargs["elapsed_ms"], 0)
+        self.assertEqual(retrieval.call_args.kwargs["matched_chunks"], 1)
+        usage.assert_called_once_with(
+            "token_usage", request_id, mode="standard", status="reported",
+            input_tokens=40, output_tokens=10, total_tokens=50,
+        )
+
+    def test_reuses_verified_chunks_only_for_the_current_index(self):
+        cached_values = {}
+
+        def store_cached_value(key, value, *, ex):
+            self.assertEqual(ex, 300)
+            cached_values[key] = value
+
+        fake_redis = SimpleNamespace(get=cached_values.get, set=store_cached_value)
+        with (
+            patch.dict("os.environ", {"RAG_REDIS_URL": "redis://redis:6379/0"}),
+            patch.object(retrieval_cache, "_redis_client", return_value=fake_redis),
+            patch.object(api, "write_metric") as metric,
+        ):
+            first = self.ask(self.user_a)
+            self.assertEqual(metric.call_args.kwargs["cache_status"], "miss")
+            self.assertEqual(self.ask(self.user_a)["citations"], first["citations"])
+            self.assertEqual(metric.call_args.kwargs["cache_status"], "hit")
+            self.chroma.assert_called_once()
+            self.embeddings.assert_called_once()
+            self.assertEqual(self.chain.invoke.call_count, 2)
+
+            self.db.execute(
+                update(KnowledgeBase)
+                .where(KnowledgeBase.id == self.library_id)
+                .values(index_collection=f"kb_{self.library_id}_{'c' * 32}")
+            )
+            self.db.commit()
+            self.ask(self.user_a)
+            self.assertEqual(metric.call_args.kwargs["cache_status"], "miss")
+            self.assertEqual(self.chroma.call_count, 2)
+
+    def test_failed_retrieval_is_logged_as_error(self):
+        self.store.similarity_search.side_effect = RuntimeError("search failed")
+        with (
+            patch.object(api, "write_metric") as metric,
+            self.assertLogs(api.logger, level="ERROR"),
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                self.ask(self.user_a)
+
+        self.assertEqual(caught.exception.status_code, 500)
+        self.assertEqual(metric.call_args.kwargs["status"], "error")
+        self.model.assert_not_called()
+
+    def test_redis_unavailable_uses_chroma(self):
+        with (
+            patch.dict("os.environ", {"RAG_REDIS_URL": "redis://redis:6379/0"}),
+            patch.object(retrieval_cache, "_redis_client") as client,
+            patch.object(api, "write_metric") as metric,
+        ):
+            client.return_value.get.side_effect = RedisConnectionError("offline")
+            self.assertEqual(self.ask(self.user_a)["answer"], "这是测试回答")
+
+        self.chroma.assert_called_once()
+        client.return_value.set.assert_not_called()
+        self.assertEqual(metric.call_args.kwargs["cache_status"], "unavailable")
+
+
+class EmbeddingReuseTests(unittest.TestCase):
+    def test_concurrent_calls_share_one_model(self):
+        rag._load_embeddings.cache_clear()
+        self.addCleanup(rag._load_embeddings.cache_clear)
+
+        with patch.object(rag, "HuggingFaceEmbeddings") as build_model:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                models = list(pool.map(lambda _: rag._embeddings(), range(16)))
+
+        build_model.assert_called_once()
+        self.assertTrue(all(model is build_model.return_value for model in models))

@@ -91,10 +91,11 @@ class KnowledgeHistoryAPITests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return result
 
-    def seed_record(self, kb, question):
+    def seed_record(self, kb, question, conversation_id=None):
         with Session(self.engine) as db:
             db.add(KnowledgeChatRecord(
-                knowledge_base_id=kb, question=question, answer="已保存",
+                knowledge_base_id=kb, conversation_id=conversation_id,
+                question=question, answer="已保存",
                 sources=[], citations=[],
             ))
             db.commit()
@@ -126,6 +127,28 @@ class KnowledgeHistoryAPITests(unittest.TestCase):
         self.assertEqual(first["items"][0]["question"], "第二条")
         self.assertEqual(second["items"][0]["question"], "第一条")
         self.assertTrue(first["items"][0]["created_at"].endswith("Z"))
+
+    def test_history_can_be_filtered_by_conversation(self):
+        self.seed_record(self.kb, "第一条", conversation_id="conv-a")
+        self.seed_record(self.kb, "第二条", conversation_id="conv-a")
+        self.seed_record(self.kb, "别的会话", conversation_id="conv-b")
+
+        response = self.client.get(
+            f"{self.path}/history?conversation_id=conv-a",
+            headers=self.a_headers,
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(
+            [item["question"] for item in data["items"]],
+            ["第二条", "第一条"],
+        )
+        self.assertEqual(
+            [item["conversation_id"] for item in data["items"]],
+            ["conv-a", "conv-a"],
+        )
 
     def test_pagination_validation(self):
         for query in ("page=0", "size=0", "size=101"):

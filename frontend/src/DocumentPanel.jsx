@@ -14,6 +14,7 @@ export default function DocumentPanel({
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [question, setQuestion] = useState('')
+  const [conversationId, setConversationId] = useState(null)
   const [reply, setReply] = useState(null)
   const [historyVersion, setHistoryVersion] = useState(0)
   const controllerRef = useRef(null)
@@ -223,6 +224,7 @@ export default function DocumentPanel({
       let answer = ''
       let metadataSeen = false
       let completed = false
+      let activeConversationId = conversationId
 
       function processLine(line) {
         if (signal.aborted || !line.trim()) return
@@ -241,6 +243,8 @@ export default function DocumentPanel({
           if (
             metadataSeen
             || event.knowledge_base_id !== knowledgeBaseId
+            || typeof event.conversation_id !== 'string'
+            || !event.conversation_id
             || !Array.isArray(event.sources)
             || !Array.isArray(event.citations)
           ) {
@@ -248,6 +252,8 @@ export default function DocumentPanel({
           }
 
           metadataSeen = true
+          activeConversationId = event.conversation_id
+          setConversationId(activeConversationId)
 
           setReply({
             knowledge_base_id: knowledgeBaseId,
@@ -283,6 +289,7 @@ export default function DocumentPanel({
         if (event.type === 'done') {
           if (
             event.knowledge_base_id !== knowledgeBaseId
+            || event.conversation_id !== activeConversationId
             || typeof event.answer !== 'string'
             || event.answer !== answer
             || !Array.isArray(event.sources)
@@ -308,6 +315,11 @@ export default function DocumentPanel({
       }
 
       try {
+        const requestBody = { question: text }
+        if (conversationId) {
+          requestBody.conversation_id = conversationId
+        }
+
         const response = await fetch(
           `/api/knowledge-bases/${knowledgeBaseId}/chat/stream`,
           {
@@ -316,7 +328,7 @@ export default function DocumentPanel({
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
-            body: JSON.stringify({ question: text }),
+            body: JSON.stringify(requestBody),
             signal,
           },
         )
@@ -512,8 +524,23 @@ export default function DocumentPanel({
           </button>
         </form>
 
+        <button
+          type="button"
+          onClick={() => {
+            setConversationId(null)
+            setReply(null)
+            setQuestion('')
+          }}
+          disabled={Boolean(busy) || !conversationId}
+        >
+          新对话
+        </button>
+
         <p className="hint">
-          仅检索当前所选知识库。文档变化后，请先重新建立索引。
+          {conversationId
+            ? `当前会话：${conversationId.slice(0, 8)}…，追问会带入前面的问答上下文；点“新对话”可开始新话题。`
+            : '每次新提问会开启一个新会话；同一会话内可以继续追问。'}
+          仅检索当前所选知识库。
         </p>
 
         {reply && (
@@ -575,9 +602,10 @@ export default function DocumentPanel({
       </section>
 
       <HistoryPanel
-        key={`${knowledgeBaseId}:${historyVersion}`}
+        key={`${knowledgeBaseId}:${conversationId ?? 'none'}:${historyVersion}`}
         token={token}
         knowledgeBaseId={knowledgeBaseId}
+        conversationId={conversationId}
         onUnauthorized={onUnauthorized}
       />
 

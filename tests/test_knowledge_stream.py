@@ -31,10 +31,13 @@ async def read_events(response):
 
 class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.prepared = {
+        self.scope = {
             "knowledge_base_id": 1,
             "user_id": 10,
             "collection_name": f"kb_1_{'a' * 32}",
+            "allowed_document_ids": [20],
+        }
+        self.retrieved = {
             "context": "测试资料",
             "sources": ["test.txt"],
             "citations": [
@@ -48,8 +51,14 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
             ],
         }
 
-        self.prepare = self.mock_attribute("prepare_chat")
-        self.prepare.return_value = self.prepared
+        self.prepare_scope = self.mock_attribute("prepare_scope")
+        self.prepare_scope.return_value = self.scope
+
+        self.retrieve_chunks = self.mock_attribute("retrieve_chunks")
+        self.retrieve_chunks.return_value = self.retrieved
+
+        self.load_history = self.mock_attribute("load_conversation_messages")
+        self.load_history.return_value = []
 
         self.check_index = self.mock_attribute("ensure_index_current")
         self.save_record = self.mock_attribute("save_chat_record")
@@ -66,6 +75,7 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
             SimpleNamespace(content=""),
             SimpleNamespace(content="第二段"),
         ])
+        self.db = SimpleNamespace(rollback=lambda: None)
 
     def mock_attribute(self, name):
         patcher = patch.object(api, name)
@@ -77,7 +87,7 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         return api.stream_with_knowledge_base(
             knowledge_base_id=1,
             payload=api.KnowledgeQuestion(question="测试问题"),
-            db=object(),
+            db=self.db,
             current_user=object(),
         )
 
@@ -94,6 +104,7 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         first = decode_event(await anext(response.body_iterator))
         self.assertEqual(first["type"], "metadata")
         self.assertEqual(first["knowledge_base_id"], 1)
+        self.assertIsInstance(first["conversation_id"], str)
         self.chain.stream.assert_not_called()
 
         events = [first] + await read_events(response)
@@ -110,16 +121,21 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             events[-1]["citations"],
-            self.prepared["citations"],
+            self.retrieved["citations"],
         )
         self.assertEqual(self.check_index.call_count, 2)
 
-        self.save_record.assert_called_once_with(
+        save_args = self.save_record.call_args.args
+        self.assertIs(
+            save_args[0],
             self.session_factory.return_value.__enter__.return_value,
-            self.prepared,
-            "测试问题",
-            "第一段第二段",
         )
+        self.assertEqual(
+            save_args[1]["conversation_id"],
+            first["conversation_id"],
+        )
+        self.assertEqual(save_args[2], "测试问题")
+        self.assertEqual(save_args[3], "第一段第二段")
 
     async def test_model_failure_emits_error_without_done(self):
         def broken_stream(_inputs):
@@ -141,6 +157,24 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         )
         self.save_record.assert_not_called()
 
+    async def test_usage_only_chunk_is_logged_without_an_extra_stream_event(self):
+        self.chain.stream.return_value = iter([
+            SimpleNamespace(content="回答"),
+            SimpleNamespace(content="", usage_metadata={
+                "input_tokens": 40, "output_tokens": 10, "total_tokens": 50,
+            }),
+        ])
+
+        with patch("app.rag_metrics.write_metric") as usage:
+            events = await read_events(self.make_response())
+
+        self.assertEqual([event["type"] for event in events], ["metadata", "token", "done"])
+        request_id = self.retrieve_chunks.call_args.kwargs["request_id"]
+        usage.assert_called_once_with(
+            "token_usage", request_id, mode="stream", status="reported",
+            input_tokens=40, output_tokens=10, total_tokens=50,
+        )
+
     async def test_index_change_prevents_done_event(self):
         self.check_index.side_effect = [
             None,
@@ -160,7 +194,7 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         self.save_record.assert_not_called()
 
     async def test_empty_context_does_not_call_model(self):
-        self.prepared.update({
+        self.retrieved.update({
             "context": "",
             "sources": [],
             "citations": [],
@@ -180,7 +214,7 @@ class KnowledgeStreamTests(unittest.IsolatedAsyncioTestCase):
         self.chain.stream.assert_not_called()
 
     async def test_permission_error_is_returned_before_stream(self):
-        self.prepare.side_effect = HTTPException(
+        self.prepare_scope.side_effect = HTTPException(
             status_code=404,
             detail="知识库不存在",
         )

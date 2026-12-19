@@ -3,19 +3,32 @@ import { apiRequest } from './api.js'
 
 const PAGE_SIZE = 10
 
-export default function HistoryPanel({ token, knowledgeBaseId, onUnauthorized }) {
+export default function HistoryPanel({
+  token,
+  knowledgeBaseId,
+  conversationId,
+  onUnauthorized,
+}) {
   const [items, setItems] = useState([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [refresh, setRefresh] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [currentOnly, setCurrentOnly] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
+    const query = new URLSearchParams({
+      page: String(page),
+      size: String(PAGE_SIZE),
+    })
+    if (currentOnly && conversationId) {
+      query.set('conversation_id', conversationId)
+    }
     apiRequest(
-      `/api/knowledge-bases/${knowledgeBaseId}/history?page=${page}&size=${PAGE_SIZE}`,
+      `/api/knowledge-bases/${knowledgeBaseId}/history?${query.toString()}`,
       { token, signal },
     )
       .then((data) => {
@@ -38,7 +51,15 @@ export default function HistoryPanel({ token, knowledgeBaseId, onUnauthorized })
         if (!signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [token, knowledgeBaseId, page, refresh, onUnauthorized])
+  }, [token, knowledgeBaseId, page, refresh, conversationId, currentOnly, onUnauthorized])
+
+  function toggleCurrentOnly(event) {
+    setError('')
+    setLoading(true)
+    setItems([])
+    setPage(1)
+    setCurrentOnly(event.target.checked)
+  }
 
   function changePage(next) {
     setError('')
@@ -53,9 +74,19 @@ export default function HistoryPanel({ token, knowledgeBaseId, onUnauthorized })
         问答历史（{loading ? '正在读取…' : error ? '读取失败' : `共 ${total} 条`}，点击展开 / 收起）
       </summary>
       <p className="hint">
-        仅显示当前知识库已保存的完整回答。引用是回答时的快照，原文档可能已修改或删除。
-        历史不会自动作为下一次提问的上下文。
+        同一会话的追问会自动带入上下文；每次提问都会保存为一条历史记录。
+        引用是回答时的快照，原文档可能已修改或删除。
       </p>
+      {conversationId && (
+        <label className="hint">
+          <input
+            type="checkbox"
+            checked={currentOnly}
+            onChange={toggleCurrentOnly}
+          />
+          只看当前会话
+        </label>
+      )}
       <button
         type="button"
         disabled={loading}
@@ -76,6 +107,7 @@ export default function HistoryPanel({ token, knowledgeBaseId, onUnauthorized })
           <summary>{record.question}</summary>
           <p className="hint">
             记录 #{record.id} · {new Date(record.created_at).toLocaleString()}
+            {record.conversation_id ? ` · 会话 ${record.conversation_id.slice(0, 8)}…` : ''}
           </p>
           <p className="knowledge-answer">{record.answer}</p>
           {record.citations.map((citation, index) => (

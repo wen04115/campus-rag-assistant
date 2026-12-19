@@ -23,6 +23,7 @@ class HistoryRecordPublic(BaseModel):
 
     id: int
     knowledge_base_id: int
+    conversation_id: str | None = None
     question: str
     answer: str
     sources: list[str]
@@ -46,15 +47,18 @@ def list_chat_history(
     knowledge_base_id: int,
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
+    conversation_id: str | None = Query(default=None, min_length=1, max_length=64),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     get_owned_knowledge_base(knowledge_base_id, db, current_user)
     # 查询本身也约束所有者，不能仅依赖前端传入的知识库 ID。
-    condition = (
+    condition = [
         KnowledgeChatRecord.knowledge_base_id == knowledge_base_id,
         KnowledgeBase.user_id == current_user.id,
-    )
+    ]
+    if conversation_id is not None:
+        condition.append(KnowledgeChatRecord.conversation_id == conversation_id)
     total = db.scalar(
         select(func.count())
         .select_from(KnowledgeChatRecord)
@@ -70,6 +74,43 @@ def list_chat_history(
         .limit(size)
     ).all()
     return {"items": items, "total": total, "page": page, "size": size}
+
+
+def load_conversation_messages(
+    db: Session,
+    knowledge_base_id: int,
+    user_id: int,
+    conversation_id: str | None,
+    *,
+    limit: int = 3,
+) -> list[dict]:
+    """按会话读取最近几轮问答，用于多轮检索改写。"""
+    if not conversation_id:
+        return []
+
+    rows = db.execute(
+        select(
+            KnowledgeChatRecord.question,
+            KnowledgeChatRecord.answer,
+        )
+        .join(
+            KnowledgeBase,
+            KnowledgeBase.id == KnowledgeChatRecord.knowledge_base_id,
+        )
+        .where(
+            KnowledgeChatRecord.knowledge_base_id == knowledge_base_id,
+            KnowledgeChatRecord.conversation_id == conversation_id,
+            KnowledgeBase.user_id == user_id,
+        )
+        .order_by(KnowledgeChatRecord.id.desc())
+        .limit(limit)
+    ).all()
+
+    messages: list[dict] = []
+    for question, answer in reversed(rows):
+        messages.append({"role": "user", "content": question})
+        messages.append({"role": "assistant", "content": answer})
+    return messages
 
 
 def save_chat_record(
@@ -121,6 +162,7 @@ def save_chat_record(
 
         record = KnowledgeChatRecord(
             knowledge_base_id=library.id,
+            conversation_id=prepared.get("conversation_id"),
             question=question,
             answer=answer,
             sources=prepared["sources"],

@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.knowledge_history import save_chat_record
+from app.knowledge_history import load_conversation_messages, save_chat_record
 from app.auth import get_current_user
 from app.database import engine, get_db
 from app.knowledge_bases import get_owned_knowledge_base
@@ -39,6 +39,11 @@ class KnowledgeQuestion(BaseModel):
     )
 
     question: str = Field(min_length=1, max_length=500)
+    conversation_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+    )
 
 
 def prepare_scope(
@@ -178,19 +183,6 @@ def retrieve_chunks(
     }
 
 
-def prepare_chat(
-    knowledge_base_id: int,
-    question: str,
-    db: Session,
-    current_user: User,
-    *,
-    request_id: str,
-) -> dict:
-    scope = prepare_scope(knowledge_base_id, db, current_user)
-    retrieved = retrieve_chunks(scope, question, request_id)
-    return {**scope, **retrieved}
-
-
 def ensure_index_current(db: Session, prepared: dict):
     try:
         active_collection = db.scalar(
@@ -223,10 +215,19 @@ def create_chat_model():
 def chat_result(prepared: dict, answer: str) -> dict:
     return {
         "knowledge_base_id": prepared["knowledge_base_id"],
+        "conversation_id": prepared.get("conversation_id"),
         "answer": answer,
         "sources": prepared["sources"],
         "citations": prepared["citations"],
     }
+
+
+def conversation_thread_id(
+    knowledge_base_id: int,
+    user_id: int,
+    conversation_id: str,
+) -> str:
+    return f"user:{user_id}:kb:{knowledge_base_id}:conv:{conversation_id}"
 
 
 @router.post("/{knowledge_base_id}/chat")
@@ -240,14 +241,34 @@ def chat_with_knowledge_base(
 
     request_id = uuid4().hex
     scope = prepare_scope(knowledge_base_id, db, current_user)
+    conversation_id = payload.conversation_id or uuid4().hex
+    history = load_conversation_messages(
+        db,
+        scope["knowledge_base_id"],
+        scope["user_id"],
+        conversation_id,
+    )
+    db.rollback()
     state = {
         **scope,
         "question": payload.question,
         "request_id": request_id,
+        "conversation_id": conversation_id,
+        "history": history,
+        "streaming": False,
+    }
+    config = {
+        "configurable": {
+            "thread_id": conversation_thread_id(
+                knowledge_base_id,
+                scope["user_id"],
+                conversation_id,
+            )
+        }
     }
 
     try:
-        final = run_knowledge_graph(state)
+        final = run_knowledge_graph(state, config)
     except HTTPException:
         raise
     except Exception as exc:
@@ -290,19 +311,33 @@ def stream_with_knowledge_base(
 ):
     from app.knowledge_graph import stream_knowledge_graph
 
-    # 在响应开始前完成权限、索引和检索检查。
+    # 在响应开始前完成权限和文档快照检查，检索在图内执行。
     request_id = uuid4().hex
-    prepared = prepare_chat(
-        knowledge_base_id,
-        payload.question,
+    scope = prepare_scope(knowledge_base_id, db, current_user)
+    conversation_id = payload.conversation_id or uuid4().hex
+    history = load_conversation_messages(
         db,
-        current_user,
-        request_id=request_id,
+        scope["knowledge_base_id"],
+        scope["user_id"],
+        conversation_id,
     )
+    db.rollback()
     state = {
-        **prepared,
+        **scope,
         "question": payload.question,
         "request_id": request_id,
+        "conversation_id": conversation_id,
+        "history": history,
+        "streaming": True,
+    }
+    config = {
+        "configurable": {
+            "thread_id": conversation_thread_id(
+                knowledge_base_id,
+                scope["user_id"],
+                conversation_id,
+            )
+        }
     }
 
     def generate():
@@ -311,23 +346,27 @@ def stream_with_knowledge_base(
         try:
             # 流式阶段使用独立短会话，不复用请求中的数据库会话。
             with Session(engine) as check_db:
-                ensure_index_current(check_db, prepared)
-
-            yield encode_event({
-                "type": "metadata",
-                "knowledge_base_id": prepared["knowledge_base_id"],
-                "sources": prepared["sources"],
-                "citations": prepared["citations"],
-            })
+                ensure_index_current(check_db, scope)
 
             stream_started = True
             final = None
 
-            for mode, chunk in stream_knowledge_graph(state):
+            for mode, chunk in stream_knowledge_graph(state, config):
                 if mode == "custom":
                     yield encode_event(chunk)
-                elif mode == "updates" and "generate" in chunk:
-                    final = chunk["generate"]
+                elif mode == "updates":
+                    if "retrieve" in chunk:
+                        retrieved = chunk["retrieve"]
+                        final = {**state, **retrieved}
+                        yield encode_event({
+                            "type": "metadata",
+                            "knowledge_base_id": scope["knowledge_base_id"],
+                            "conversation_id": conversation_id,
+                            "sources": retrieved.get("sources", []),
+                            "citations": retrieved.get("citations", []),
+                        })
+                    elif "generate_stream" in chunk:
+                        final = {**(final or state), **chunk["generate_stream"]}
 
             if final is None:
                 raise RuntimeError("模型没有返回有效回答")
@@ -338,18 +377,18 @@ def stream_with_knowledge_base(
                 raise RuntimeError("模型没有返回有效回答")
 
             with Session(engine) as check_db:
-                ensure_index_current(check_db, prepared)
+                ensure_index_current(check_db, final)
 
                 save_chat_record(
                     check_db,
-                    prepared,
+                    final,
                     payload.question,
                     answer,
                 )
 
             yield encode_event({
                 "type": "done",
-                **chat_result(prepared, answer),
+                **chat_result(final, answer),
             })
 
         except HTTPException as exc:

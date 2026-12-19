@@ -69,7 +69,18 @@ def main():
         ).where(KnowledgeDocument.knowledge_base_id == kb_id)).all())
 
     expected_names = {case["expected_document"] for case in cases}
-    if len(document_names) != 6 or set(document_names.values()) != expected_names:
+    declared_documents = dataset.get("documents")
+    if declared_documents is not None:
+        declared_names = set(declared_documents)
+        if set(document_names.values()) != declared_names:
+            raise ValueError(
+                "KB documents do not match the dataset document list; stopped"
+            )
+        if not expected_names.issubset(declared_names):
+            raise ValueError(
+                "Cases reference documents missing from the dataset list; stopped"
+            )
+    elif len(document_names) != 6 or set(document_names.values()) != expected_names:
         raise ValueError("Expected exactly the six evaluation documents; stopped")
 
     started = time.perf_counter()

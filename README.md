@@ -4,7 +4,29 @@
 
 ## 系统架构
 
-![Campus RAG 当前架构](docs/rag-architecture.png)
+```mermaid
+flowchart TD
+    subgraph INDEX["建索引"]
+        direction LR
+        U["上传文件"] --> C["文档分块"] --> E["BGE 算向量"] --> V[("Chroma")]
+    end
+
+    subgraph QUERY["问答"]
+        direction TB
+        Q["输入问题"] --> P["权限 / 文档快照"] --> A["改写问题<br/>（有历史时）"]
+        A --> H["混合检索<br/>Redis / Chroma 向量 + BM25<br/>置信度门控 + RRF"]
+        H --> G["相关性评分"]
+        G -->|相关| GEN["生成 / 流式生成"]
+        G -->|不相关| RE["改写检索词<br/>（最多重试 1 次）"]
+        RE --> H
+    end
+
+    GEN --> UI["页面流式显示<br/>（NDJSON）"]
+    GEN --> DB[("MySQL 历史 / 引用<br/>会话 ID")]
+    GEN -.-> CP[("LangGraph state<br/>SQLite 检查点")]
+```
+
+> 手绘版架构图：[docs/rag-architecture.png](docs/rag-architecture.png)
 
 - **建索引**：上传文件后，后端把原文存到本地。点「建立索引」后，用 BGE 算出文档片段的向量，再存进 Chroma。
 - **问答**：后端先检查知识库权限和文档快照，然后在 LangGraph 图里执行「查询改写 → 混合检索 → 相关性评分（必要时改写重试）→ 生成」。检索先查 Redis；缓存未命中时把 Chroma 向量检索和 BM25 关键词检索合并，再按置信度决定是否做 RRF 重排。完整回答、引用和会话标识会存到 MySQL。
